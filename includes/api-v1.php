@@ -274,15 +274,8 @@ function api_v1_rate_limit(string $bucket, int $limit = API_V1_RATE_PER_MINUTE, 
     }
     $now ??= time();
     $window = intdiv($now, 60) * 60;
-    $key = hash('sha256', $bucket);
-    try {
-        $pdo = db();
-        $pdo->prepare('INSERT INTO api_rate_limits (bucket_key, window_start, hits) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE hits = hits + 1')->execute([$key, $window]);
-        $st = $pdo->prepare('SELECT hits FROM api_rate_limits WHERE bucket_key = ? AND window_start = ?');
-        $st->execute([$key, $window]);
-        $hits = (int) $st->fetchColumn();
-    } catch (Throwable $e) {
-        error_log('[api-v1] rate limit unavailable: ' . $e->getMessage());
+    $hits = api_v1_counter_hit($bucket, 60, $now);
+    if ($hits === null) {
         return $limit;   // never lock the app out because the counter failed
     }
     $remaining = max(0, $limit - $hits);
@@ -294,6 +287,55 @@ function api_v1_rate_limit(string $bucket, int $limit = API_V1_RATE_PER_MINUTE, 
         api_v1_error(429, 'RATE_LIMITED', 'Too many requests. Please wait a moment and try again.', ['Retry-After' => (string) max(1, $window + 60 - $now)]);
     }
     return $remaining;
+}
+
+/**
+ * Adds one to a counter for the current fixed window of $windowSec seconds (60 = per minute, 900 = per 15 minutes) and
+ * returns the new count, or null when counting is unavailable (tables missing, database hiccup). The window length is
+ * part of the key, so per-minute and per-15-minute counters for the same bucket never mix.
+ */
+function api_v1_counter_hit(string $bucket, int $windowSec, ?int $now = null): ?int
+{
+    if (!api_v1_tables_ready()) {
+        return null;
+    }
+    $now ??= time();
+    $window = intdiv($now, $windowSec) * $windowSec;
+    $key = hash('sha256', $windowSec === 60 ? $bucket : $windowSec . '|' . $bucket);
+    try {
+        $pdo = db();
+        $pdo->prepare('INSERT INTO api_rate_limits (bucket_key, window_start, hits) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE hits = hits + 1')->execute([$key, $window]);
+        $st = $pdo->prepare('SELECT hits FROM api_rate_limits WHERE bucket_key = ? AND window_start = ?');
+        $st->execute([$key, $window]);
+        return (int) $st->fetchColumn();
+    } catch (Throwable $e) {
+        error_log('[api-v1] counter unavailable: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/** The current count of a counter without adding to it (0 when unavailable). */
+function api_v1_counter_value(string $bucket, int $windowSec, ?int $now = null): int
+{
+    if (!api_v1_tables_ready()) {
+        return 0;
+    }
+    $now ??= time();
+    $key = hash('sha256', $windowSec === 60 ? $bucket : $windowSec . '|' . $bucket);
+    try {
+        $st = db()->prepare('SELECT hits FROM api_rate_limits WHERE bucket_key = ? AND window_start = ?');
+        $st->execute([$key, intdiv($now, $windowSec) * $windowSec]);
+        return (int) $st->fetchColumn();
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+/** Seconds until the current window of $windowSec ends (for Retry-After). */
+function api_v1_window_left(int $windowSec, ?int $now = null): int
+{
+    $now ??= time();
+    return max(1, intdiv($now, $windowSec) * $windowSec + $windowSec - $now);
 }
 
 /** One line per request in api_request_log: route pattern (never the raw path or query), status, time taken. */
@@ -327,8 +369,11 @@ function api_v1_housekeeping(): int
         return 0;
     }
     $pdo = db();
-    $n = $pdo->exec('DELETE FROM api_rate_limits WHERE window_start < ' . (time() - 3600));
+    $n = $pdo->exec('DELETE FROM api_rate_limits WHERE window_start < ' . (time() - 7200));   // longest window is 1 hour
     $n += $pdo->exec('DELETE FROM api_request_log WHERE created_at < NOW() - INTERVAL ' . API_V1_LOG_DAYS . ' DAY LIMIT 20000');
+    if (function_exists('api_auth_housekeeping')) {
+        $n += api_auth_housekeeping();
+    }
     return (int) $n;
 }
 
@@ -353,8 +398,12 @@ function api_v1_health(): array
 /** @return list<array{0:string,1:string,2:callable}> every v1 route */
 function api_v1_routes(): array
 {
-    return [
+    $routes = [
         ['GET', '/', fn () => ['api_version' => API_V1_VERSION, 'health' => '/api/v1/health']],
         ['GET', '/health', fn () => api_v1_health()],
     ];
+    if (function_exists('api_auth_routes')) {   // Phase C: sign-in (includes/api-auth.php)
+        $routes = array_merge($routes, api_auth_routes());
+    }
+    return $routes;
 }

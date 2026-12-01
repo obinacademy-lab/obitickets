@@ -1315,6 +1315,7 @@ function change_own_password(int $userId, string $currentPassword, string $newPa
         return [false, 'New password must be at least 8 characters.'];
     }
     db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
+    api_auth_end_all_sessions($userId, 'PASSWORD');   // a new password signs the mobile app out everywhere
 
     return [true, null];
 }

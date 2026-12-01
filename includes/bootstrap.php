@@ -113,6 +113,8 @@ require_once __DIR__ . '/market-seller.php';
 require_once __DIR__ . '/market-emails.php';
 require_once __DIR__ . '/market-admin.php';
 require_once __DIR__ . '/followup-hub.php';
+require_once __DIR__ . '/api-v1.php';     // mobile API core (Phase A)
+require_once __DIR__ . '/api-auth.php';   // mobile app sign-in (Phase C): pages call api_auth_end_all_sessions() on a password change
 
 ipguard_enforce(); // a blocked address stops here, before anything is tracked or rendered
 if (!defined('OBI_STATELESS')) {
