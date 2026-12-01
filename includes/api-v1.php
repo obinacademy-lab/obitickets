@@ -420,6 +420,9 @@ function api_v1_routes(): array
     if (function_exists('api_socials_routes')) {   // Phase G1: Socials feed, comments, reactions, follows (includes/api-socials.php)
         $routes = array_merge($routes, api_socials_routes());
     }
+    if (function_exists('api_chat_routes')) {   // Phase G2: people, follows and private messages (includes/api-chat.php)
+        $routes = array_merge($routes, api_chat_routes());
+    }
     if (function_exists('api_tickets_routes')) {   // Phase F: My Tickets, send to a friend, accept, join, offline (includes/api-tickets.php)
         $routes = array_merge($routes, api_tickets_routes());
     }
