@@ -18,7 +18,7 @@ $receivedPast = array_values(array_filter($received, static fn ($r) => (int) $r[
 $hasAny = $orders || $received;
 
 /** Online state, price label and safe flyer path for one order. */
-$orderBits = static function (array $o): array {
+$orderBits = static function (array $o) use ($user): array {
     $event = events_online_ready() ? get_event_by_id((int) $o['event_id']) : null;
     $online = $event && event_is_online($event);
     $window = ($online && $o['status'] === 'PAID') ? online_join_window($event) : null;
@@ -26,7 +26,8 @@ $orderBits = static function (array $o): array {
     return [
         'online' => $online,
         'onlineLabel' => $online ? event_online_label($event) : '',
-        'join' => (bool) ($window && $window['state'] === 'open'),
+        // only while they still hold a ticket: a buyer who gave every ticket away has no Join button (owner 12/01)
+        'join' => (bool) ($window && $window['state'] === 'open' && user_holds_ticket((int) $o['event_id'], (int) $user['id'])),
         'free' => (float) $o['total_amount'] <= 0.0,
         'price' => $o['currency'] . ' ' . number_format((float) $o['total_amount'], 0),
         'img' => preg_match('#^/uploads/[A-Za-z0-9/_.\-]+$#', $img) ? $img : '',

@@ -176,9 +176,24 @@ function validate_online_fields(array &$f): array
 }
 
 /** Does this person hold a paid or free ticket (a PAID order) for the event? */
+/**
+ * Does this person hold a ticket to the event right now? A ticket belongs to whoever it was sent to (and accepted),
+ * else to the buyer. Owner 12/01: a buyer who gave their ticket away loses the online meeting link; the friend gets it.
+ * A cancelled ticket does not count. (Before 12/01 this asked "did they buy one", so the giver kept the link.)
+ */
 function user_holds_ticket(int $eventId, int $userId): bool
 {
-    $stmt = db()->prepare("SELECT 1 FROM orders WHERE event_id = ? AND user_id = ? AND status = 'PAID' LIMIT 1");
+    if (!function_exists('transfers_ready') || !transfers_ready()) {
+        $stmt = db()->prepare("SELECT 1 FROM orders WHERE event_id = ? AND user_id = ? AND status = 'PAID' LIMIT 1");
+        $stmt->execute([$eventId, $userId]);
+        return (bool) $stmt->fetchColumn();
+    }
+    $stmt = db()->prepare("
+        SELECT 1 FROM tickets t
+        JOIN order_items oi ON oi.id = t.order_item_id
+        JOIN orders o ON o.id = oi.order_id AND o.status = 'PAID'
+        WHERE o.event_id = ? AND COALESCE(t.holder_user_id, o.user_id) = ? AND t.status <> 'CANCELLED'
+        LIMIT 1");
     $stmt->execute([$eventId, $userId]);
     return (bool) $stmt->fetchColumn();
 }
