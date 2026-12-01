@@ -28,6 +28,11 @@ function iotec_msg_api_key(): string
 
 function send_sms(string $phone, string $message): void
 {
+    // A developer's computer holds the live messaging keys: it never texts a real phone (12/01).
+    if (defined('APP_ENV') && APP_ENV === 'development') {
+        error_log('[sms] development computer: not sending an SMS to ' . substr(preg_replace('/\D/', '', $phone) ?? '', 0, 5) . '...');
+        return;
+    }
     if (iotec_msg_api_key() === '' || iotec_msg_client_id() === '') {
         error_log("[sms] IOTEC_MSG_CLIENT_ID/IOTEC_MSG_API_KEY not set — skipping SMS to $phone");
         return;

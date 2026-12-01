@@ -40,6 +40,21 @@ const SERVICE_FEE_PER_TICKET = 500; // UGX; was 700 until 2026-11-14 (orders kee
  */
 const STALE_ORDER_EXPIRY_MESSAGE = 'Payment request expired — please try again.';
 
+/**
+ * A developer's computer (APP_ENV development): its .env holds the LIVE ioTec keys, so ticket payments there never start,
+ * never check a real payment and never text a phone (12/01, same rule as gifts and coins). The live site is unchanged.
+ */
+function payments_is_development(): bool
+{
+    return defined('APP_ENV') && APP_ENV === 'development';
+}
+
+/** Stands in for ioTec on a development computer: refuses, so the order fails cleanly and nothing is sent. */
+function payments_refuse_on_development(): array
+{
+    throw new IotecException('Real payments are switched off on this development computer.');
+}
+
 function generate_ticket_code(): string
 {
     return 'OT-' . strtoupper(bin2hex(random_bytes(5)));
@@ -263,7 +278,8 @@ function create_pending_order(
     float $total,
     string $currency,
     string $phone,
-    array $extra = []           // ['discount' => float, 'promo_id' => ?int, 'note' => ?string] from the cart (migration 040)
+    array $extra = [],          // ['discount' => float, 'promo_id' => ?int, 'note' => ?string] from the cart (migration 040)
+    ?callable $collect = null    // test hook with the signature of iotec_initiate_collection(); null = real ioTec (refused on a development computer)
 ): int {
     $pdo = db();
     $pdo->beginTransaction();
@@ -344,7 +360,8 @@ function create_pending_order(
         // names the event they're actually paying for rather than a bare
         // internal order number.
         $note = mb_substr('Ticket(s) for ' . $eventTitle . ' — obitickets order #' . $orderId, 0, 100);
-        $result = iotec_initiate_collection($total, $phone, (string) $orderId, $note);
+        $collector = $collect ?? (payments_is_development() ? 'payments_refuse_on_development' : 'iotec_initiate_collection');
+        $result = $collector($total, $phone, (string) $orderId, $note);
         db()->prepare('UPDATE orders SET payment_reference = ? WHERE id = ?')->execute([$result['transactionId'], $orderId]);
     } catch (Throwable $e) {
         error_log('[iotec] initiateCollection failed for order ' . $orderId . ': ' . $e->getMessage());
@@ -497,6 +514,9 @@ function resolve_order_with_iotec(array $order, ?callable $statusCheck = null): 
         return ['status' => 'PENDING', 'statusMessage' => null];
     }
 
+    if ($statusCheck === null && payments_is_development()) {
+        return ['status' => 'PENDING', 'statusMessage' => null];   // a development computer never asks ioTec
+    }
     try {
         $result = ($statusCheck ?? 'iotec_check_collection_status')($order['payment_reference']);
     } catch (Throwable $e) {
@@ -642,6 +662,9 @@ function recheck_order_payment(int $userId, int $orderId, ?callable $statusCheck
         };
     }
 
+    if ($statusCheck === null && payments_is_development()) {
+        return 'unavailable';   // a development computer never asks ioTec
+    }
     try {
         $result = ($statusCheck ?? 'iotec_check_collection_status')($order['payment_reference']);
     } catch (Throwable $e) {

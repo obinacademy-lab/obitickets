@@ -122,7 +122,7 @@ function api_disc_event_detail(array $e, ?array $viewer): array
             'sold_out' => $left === 0,
             'on_sale' => $left > 0 && empty($t['sales_paused']) && !event_has_ended($e),
             'tickets_left' => $showLeft ? $left : null,
-            'max_per_person' => !empty($t['max_per_person']) ? (int) $t['max_per_person'] : null,
+            'max_per_person' => tier_person_limit($t),   // the website's rule: free tickets have a default limit
             'admits' => tier_admits($t),
             'deal' => $deal ? ['buy' => $deal[0], 'pay' => $deal[1]] : null,
         ];

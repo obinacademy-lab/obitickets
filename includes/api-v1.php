@@ -374,6 +374,12 @@ function api_v1_housekeeping(): int
     if (function_exists('api_auth_housekeeping')) {
         $n += api_auth_housekeeping();
     }
+    if (!function_exists('api_orders_housekeeping') && is_file(__DIR__ . '/api-orders.php')) {
+        require_once __DIR__ . '/api-orders.php';
+    }
+    if (function_exists('api_orders_housekeeping')) {
+        $n += api_orders_housekeeping();
+    }
     return (int) $n;
 }
 
@@ -407,6 +413,9 @@ function api_v1_routes(): array
     }
     if (function_exists('api_discover_routes')) {   // Phase D: events, search, saved (includes/api-discover.php)
         $routes = array_merge($routes, api_discover_routes());
+    }
+    if (function_exists('api_orders_routes')) {   // Phase E: quote, order, pay, payment status (includes/api-orders.php)
+        $routes = array_merge($routes, api_orders_routes());
     }
     return $routes;
 }
