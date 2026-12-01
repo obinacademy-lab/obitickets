@@ -1,0 +1,3 @@
+# Server-side logs (CSP reports, mail log): never fetched by URL.
+# (The deployed web root is the repo root, so this folder is reachable unless blocked.)
+Require all denied

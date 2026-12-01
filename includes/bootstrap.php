@@ -38,6 +38,9 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
 if (APP_ENV === 'production' && (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')) {
     header('Strict-Transport-Security: max-age=31536000');
 }
+// Content-Security-Policy, report-only until CSP_ENFORCE is switched on (includes/csp.php, Phase B 12/01)
+require_once __DIR__ . '/csp.php';
+csp_send_header();
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/geo.php';

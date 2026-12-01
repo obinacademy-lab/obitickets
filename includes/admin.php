@@ -689,16 +689,28 @@ function get_ticket_status_counts(): array
     return $counts;
 }
 
-function admin_check_in(int $adminId, int $ticketId): void
+/** Same rule as check_in_ticket(): only a VALID ticket is admitted, once. A cancelled ticket is never turned into USED. */
+function admin_check_in(int $adminId, int $ticketId): bool
 {
-    db()->prepare("UPDATE tickets SET status = 'USED', checked_in_at = NOW() WHERE id = ?")->execute([$ticketId]);
+    $st = db()->prepare("UPDATE tickets SET status = 'USED', checked_in_at = NOW() WHERE id = ? AND status = 'VALID'");
+    $st->execute([$ticketId]);
+    if ($st->rowCount() !== 1) {
+        return false;
+    }
     log_admin_action($adminId, 'ticket.checkin', 'ticket', $ticketId);
+    return true;
 }
 
-function admin_reverse_checkin(int $adminId, int $ticketId): void
+/** Undo a check-in. Only a USED ticket goes back to VALID, so this can never bring a cancelled ticket back to life. */
+function admin_reverse_checkin(int $adminId, int $ticketId): bool
 {
-    db()->prepare("UPDATE tickets SET status = 'VALID', checked_in_at = NULL WHERE id = ?")->execute([$ticketId]);
+    $st = db()->prepare("UPDATE tickets SET status = 'VALID', checked_in_at = NULL WHERE id = ? AND status = 'USED'");
+    $st->execute([$ticketId]);
+    if ($st->rowCount() !== 1) {
+        return false;
+    }
     log_admin_action($adminId, 'ticket.reverse_checkin', 'ticket', $ticketId);
+    return true;
 }
 
 function admin_cancel_ticket(int $adminId, int $ticketId): void

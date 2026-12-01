@@ -61,7 +61,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $provisioningUri = $totp['totp_secret'] ? totp_provisioning_uri($totp['totp_secret'], $admin['email']) : null;
-$qrUrl = $provisioningUri ? 'https://api.qrserver.com/v1/create-qr-code/?' . http_build_query(['size' => '220x220', 'margin' => '0', 'data' => $provisioningUri]) : null;
+// Drawn here on our own server (Phase B, 12/01). It used to be an image from api.qrserver.com, which sent this admin's 2FA secret to that service.
+require_once __DIR__ . '/includes/qr-encode.php';
+$qrSvg = $provisioningUri ? qr_svg($provisioningUri, 220, 'Two-factor setup QR code') : null;
 
 $pageTitle = 'Two-Factor Authentication';
 render_admin_head('2fa');
@@ -103,7 +105,7 @@ render_admin_head('2fa');
 
   <?php elseif ($totp['totp_secret']): ?>
     <h3 style="margin-bottom:16px">Scan this with your authenticator app</h3>
-    <img src="<?= htmlspecialchars($qrUrl) ?>" width="220" height="220" alt="Two-factor setup QR code" style="border-radius:12px; border:1px solid var(--line);">
+    <span style="display:inline-block; line-height:0; border-radius:12px; overflow:hidden; border:1px solid var(--line);"><?= $qrSvg ?></span>
     <p style="color:var(--muted-2); font-size:0.8rem; margin:14px 0 4px">Can't scan it? Enter this code manually:</p>
     <p class="mono" style="font-size:0.98rem; letter-spacing:0.06em; background:var(--paper); border-radius:8px; padding:10px 14px; display:inline-block;"><?= htmlspecialchars($totp['totp_secret']) ?></p>
     <form method="post" style="margin-top:20px; max-width:260px">

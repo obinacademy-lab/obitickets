@@ -78,7 +78,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($ticket['status'] === 'CANCELLED') {
         $result = ['type' => 'error', 'message' => 'This ticket has been cancelled and cannot be used.', 'ticket' => $ticket];
         log_organizer_action($organizerId, $ctx['actor_id'], 'ticket.checkin_rejected', 'ticket', (int) $ticket['id'], ['code' => $code, 'reason' => 'CANCELLED', 'event_id' => $eventId]);
-    } elseif ($ticket['status'] === 'USED') {
+    } elseif ($ticket['status'] === 'USED' || !check_in_ticket((int) $ticket['id'])) {
+        // a VALID ticket that another scanner admitted a moment ago lands here too
+        $ticket = find_ticket_by_code($code) ?? $ticket;
+        if ($ticket['status'] === 'CANCELLED') {
+            $result = ['type' => 'error', 'message' => 'This ticket has been cancelled and cannot be used.', 'ticket' => $ticket];
+            log_organizer_action($organizerId, $ctx['actor_id'], 'ticket.checkin_rejected', 'ticket', (int) $ticket['id'], ['code' => $code, 'reason' => 'CANCELLED', 'event_id' => $eventId]);
+            $_SESSION['checkin_result'] = $result;
+            header('Location: /checkin.php?event=' . $eventId);
+            exit;
+        }
         $result = [
             'type' => 'warn',
             'message' => 'Already checked in at ' . date('g:ia \o\n D j M', strtotime($ticket['checked_in_at'])) . '.',
@@ -86,7 +95,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
         log_organizer_action($organizerId, $ctx['actor_id'], 'ticket.checkin_rejected', 'ticket', (int) $ticket['id'], ['code' => $code, 'reason' => 'ALREADY_USED', 'event_id' => $eventId]);
     } else {
-        check_in_ticket((int) $ticket['id']);
         $result = ['type' => 'success', 'message' => 'Checked in.', 'ticket' => $ticket];
         log_organizer_action($organizerId, $ctx['actor_id'], 'ticket.checkin', 'ticket', (int) $ticket['id']);
     }

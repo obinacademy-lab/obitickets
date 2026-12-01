@@ -16,11 +16,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($ticket['status'] === 'CANCELLED') {
         $resultType = 'error';
         $result = $ticket + ['message' => 'This ticket has been cancelled — do not admit.'];
-    } elseif ($ticket['status'] === 'USED') {
-        $resultType = 'warning';
-        $result = $ticket + ['message' => 'Already checked in at ' . date('d M, H:i', strtotime($ticket['checked_in_at']))];
+    } elseif ($ticket['status'] === 'USED' || !admin_check_in((int) $admin['id'], (int) $ticket['id'])) {
+        // also lands here when another scanner admitted this VALID ticket a moment ago
+        $ticket = find_ticket_by_code($code) ?? $ticket;
+        $resultType = $ticket['status'] === 'CANCELLED' ? 'error' : 'warning';
+        $result = $ticket + ['message' => $ticket['status'] === 'CANCELLED'
+            ? 'This ticket has been cancelled — do not admit.'
+            : 'Already checked in at ' . date('d M, H:i', strtotime((string) $ticket['checked_in_at']))];
     } else {
-        admin_check_in((int) $admin['id'], (int) $ticket['id']);
         $resultType = 'success';
         $result = $ticket + ['message' => 'Valid — checked in just now.'];
     }

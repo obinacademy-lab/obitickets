@@ -31,9 +31,16 @@ function find_ticket_by_code(string $code): ?array
     return $stmt->fetch() ?: null;
 }
 
-function check_in_ticket(int $ticketId): void
+/**
+ * Admits a ticket. The UPDATE itself is the decision: it only changes a ticket that is still VALID, so when two
+ * scanners read the same code at the same moment exactly one of them gets true. False = someone else admitted
+ * it first (or it was cancelled meanwhile): re-read the ticket and show "already checked in".
+ */
+function check_in_ticket(int $ticketId): bool
 {
-    db()->prepare("UPDATE tickets SET status = 'USED', checked_in_at = NOW() WHERE id = ?")->execute([$ticketId]);
+    $st = db()->prepare("UPDATE tickets SET status = 'USED', checked_in_at = NOW() WHERE id = ? AND status = 'VALID'");
+    $st->execute([$ticketId]);
+    return $st->rowCount() === 1;
 }
 
 /** @return array{total: int, checked_in: int} */
