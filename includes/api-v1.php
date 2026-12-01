@@ -417,5 +417,8 @@ function api_v1_routes(): array
     if (function_exists('api_orders_routes')) {   // Phase E: quote, order, pay, payment status (includes/api-orders.php)
         $routes = array_merge($routes, api_orders_routes());
     }
+    if (function_exists('api_tickets_routes')) {   // Phase F: My Tickets, send to a friend, accept, join, offline (includes/api-tickets.php)
+        $routes = array_merge($routes, api_tickets_routes());
+    }
     return $routes;
 }

@@ -143,16 +143,32 @@ function api_orders_mask_phone(?string $phone): ?string
     return $d === '' ? null : str_repeat('•', max(0, strlen($d) - 3)) . substr($d, -3);
 }
 
-function api_orders_payload(array $o): array
+/**
+ * The order as the app sees it. $viewerId is the person asking (always the buyer here). A ticket the buyer sent to a
+ * friend who accepted it is listed WITHOUT its code: the code now belongs to the friend (same as the website's order
+ * page). Fixed 12/01 in Phase F; before that this payload listed every code of the order.
+ */
+function api_orders_payload(array $o, int $viewerId): array
 {
     $m = static fn ($v) => (int) round((float) $v);
     $items = [];
     $tickets = [];
+    $names = [];
     foreach ($o['items'] ?? [] as $it) {
         $items[] = ['ticket_type_id' => (int) $it['ticket_type_id'], 'name' => (string) $it['tier_name'], 'quantity' => (int) $it['quantity'], 'unit_price' => $m($it['unit_price'])];
         if ($o['status'] === 'PAID') {
             foreach ($it['tickets'] ?? [] as $t) {
-                $tickets[] = ['id' => (int) $t['id'], 'code' => (string) $t['ticket_code'], 'ticket_type' => (string) $it['tier_name'], 'status' => (string) $t['status']];
+                $holder = (int) ($t['holder_user_id'] ?? 0);
+                if ($holder !== 0 && $holder !== $viewerId) {
+                    if (!isset($names[$holder])) {
+                        $st = db()->prepare('SELECT name FROM users WHERE id = ?');
+                        $st->execute([$holder]);
+                        $names[$holder] = (string) ($st->fetchColumn() ?: 'a friend');
+                    }
+                    $tickets[] = ['id' => (int) $t['id'], 'code' => null, 'ticket_type' => (string) $it['tier_name'], 'status' => (string) $t['status'], 'sent_to' => $names[$holder]];
+                    continue;
+                }
+                $tickets[] = ['id' => (int) $t['id'], 'code' => (string) $t['ticket_code'], 'ticket_type' => (string) $it['tier_name'], 'status' => (string) $t['status'], 'sent_to' => null];
             }
         }
     }
@@ -332,9 +348,9 @@ function api_orders_route_create(): never
 
     $order = api_orders_load($orderId, $uid);
     if ($order['status'] === 'FAILED') {
-        api_orders_idem_finish($uid, $key, $orderId, 502, ['error' => ['code' => 'PAYMENT_START_FAILED', 'message' => $order['status_message'] ?? "We couldn't start the mobile money payment. Please try again.", 'request_id' => api_v1_request_id()], 'order' => api_orders_payload($order)]);
+        api_orders_idem_finish($uid, $key, $orderId, 502, ['error' => ['code' => 'PAYMENT_START_FAILED', 'message' => $order['status_message'] ?? "We couldn't start the mobile money payment. Please try again.", 'request_id' => api_v1_request_id()], 'order' => api_orders_payload($order, $uid)]);
     }
-    api_orders_idem_finish($uid, $key, $orderId, 201, ['order' => api_orders_payload($order)]);
+    api_orders_idem_finish($uid, $key, $orderId, 201, ['order' => api_orders_payload($order, $uid)]);
 }
 
 // ---------------------------------------------------------------------------------------------------- GET /orders/{id}
@@ -353,7 +369,7 @@ function api_orders_route_show(array $p): array
             $o = api_orders_load((int) $p['id'], $uid);
         }
     }
-    return ['order' => api_orders_payload($o)];
+    return ['order' => api_orders_payload($o, $uid)];
 }
 
 /** POST /orders/{id}/recheck: "I paid but it says failed". Same as the website's button (recheck_order_payment). */
@@ -375,7 +391,7 @@ function api_orders_route_recheck(array $p): array
         'unavailable' => 'We could not reach the payment service. Please try again in a minute.',
         'refund_needed' => 'Your payment arrived but these tickets are no longer available. Our team will refund you.',
     ];
-    return ['result' => $result, 'message' => $messages[$result] ?? '', 'order' => api_orders_payload(api_orders_load((int) $o['id'], $uid))];
+    return ['result' => $result, 'message' => $messages[$result] ?? '', 'order' => api_orders_payload(api_orders_load((int) $o['id'], $uid), $uid)];
 }
 
 // ---------------------------------------------------------------------------------------------------- GET /me/orders
