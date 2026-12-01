@@ -51,13 +51,15 @@ function event_view_is_bot(string $userAgent): bool
  * page down by more than one small query. Not counted: bots, non-GET requests, events that are not published, and the
  * organizer, their team and admins looking at their own event.
  */
-function event_view_record(array $event, ?array $user): void
+function event_view_record(array $event, ?array $user, bool $signedInApp = false): void
 {
     try {
         if (!audience_ready() || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || ($event['status'] ?? '') !== 'PUBLISHED') {
             return;
         }
-        if (event_view_is_bot((string) ($_SERVER['HTTP_USER_AGENT'] ?? '')) || stripos((string) ($_SERVER['HTTP_PURPOSE'] ?? $_SERVER['HTTP_SEC_PURPOSE'] ?? ''), 'prefetch') !== false) {
+        // The mobile app's HTTP library calls itself "okhttp", which the bot list catches. A request with a valid app
+        // sign-in token is a real person, so the bot check is skipped for it ($signedInApp, set by the API only).
+        if ((!$signedInApp && event_view_is_bot((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''))) || stripos((string) ($_SERVER['HTTP_PURPOSE'] ?? $_SERVER['HTTP_SEC_PURPOSE'] ?? ''), 'prefetch') !== false) {
             return;
         }
         $userId = null;

@@ -103,3 +103,64 @@ function dsc_when(array $e): string
     }
     return date('D, j M Y', $s);
 }
+
+// ---------------------------------------------------------------------------------------------------- Browse (shared)
+// The search/Browse page (public/search.php) and the mobile app (GET /api/v1/events) both call these two functions,
+// so the same filters always give the same events in the same order (Phase D of the mobile roadmap, 12/01).
+
+const BROWSE_NEAR_KM = 100;        // "Near me": events within this many km of the buyer's district
+const BROWSE_PLACE_SCAN = 400;     // with a place filter, this many upcoming events are checked for their district
+
+/**
+ * Cleans the Browse filters. Anything unknown becomes "not set". "near" wins over "where".
+ * @return array{q:string, category:string, free:bool, online:bool, when:string, where:string, near:string}
+ */
+function browse_filters(string $q, string $category, bool $free, bool $online, string $when, string $where, string $near): array
+{
+    $q = mb_substr(trim($q), 0, 100);
+    $category = in_array($category, EVENT_CATEGORIES, true) ? $category : '';
+    $when = isset(SEARCH_WHEN[$when]) ? $when : '';
+    $where = (in_array($where, UG_REGIONS, true) || is_uganda_district($where)) ? $where : '';
+    $near = is_uganda_district($near) ? $near : '';
+    if ($near !== '') {
+        $where = '';
+    }
+    return ['q' => $q, 'category' => $category, 'free' => $free, 'online' => $online, 'when' => $when, 'where' => $where, 'near' => $near];
+}
+
+/**
+ * Upcoming published events for the Browse filters, in Browse order: soonest first, or with "near", the buyer's own
+ * district first, then the closest towns (15 km bands), soonest first within each. Events found by a place filter
+ * carry _district (and _km with "near"). At most $limit events.
+ */
+function browse_events(array $f, int $limit = 60): array
+{
+    $window = $f['when'] !== '' ? search_when_window($f['when']) : null;
+    $byPlace = $f['where'] !== '' || $f['near'] !== '';
+    $results = search_events($f['q'], $f['category'] ?: null, $f['free'], $byPlace ? max(BROWSE_PLACE_SCAN, $limit) : $limit, $f['online'], $window);
+    if (!$byPlace) {
+        return $results;
+    }
+    $kept = [];
+    foreach ($results as $ev) {
+        $d = event_district($ev);
+        if ($d === null) {
+            continue;
+        }
+        if ($f['near'] !== '') {
+            $km = district_distance_km($f['near'], $d);
+            if ($km > BROWSE_NEAR_KM) {
+                continue;
+            }
+            $ev['_km'] = $d === $f['near'] ? 0.0 : $km;
+        } elseif (in_array($f['where'], UG_REGIONS, true) ? district_region($d) !== $f['where'] : $d !== $f['where']) {
+            continue;
+        }
+        $ev['_district'] = $d;
+        $kept[] = $ev;
+    }
+    if ($f['near'] !== '') {
+        usort($kept, static fn ($a, $b) => [(int) round($a['_km'] / 15), $a['starts_at']] <=> [(int) round($b['_km'] / 15), $b['starts_at']]);
+    }
+    return array_slice($kept, 0, $limit);
+}

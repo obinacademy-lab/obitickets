@@ -337,6 +337,19 @@ function api_auth_require_user(): array
     return ['user' => $user, 'session_id' => (int) $a['session_id']];
 }
 
+/**
+ * For routes anyone may call (event lists, event pages): no Authorization header = a guest (null). A header that is
+ * sent must be valid, so the app still gets TOKEN_EXPIRED and refreshes instead of silently seeing a guest view.
+ */
+function api_auth_optional_user(): ?array
+{
+    $h = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if (trim($h) === '' && api_auth_bearer() === null) {
+        return null;
+    }
+    return api_auth_require_user()['user'];
+}
+
 // ---------------------------------------------------------------------------------------------------- password sign-in
 
 /** 429 when this email or address has too many wrong passwords in the current 15 minutes. */

@@ -405,5 +405,8 @@ function api_v1_routes(): array
     if (function_exists('api_auth_routes')) {   // Phase C: sign-in (includes/api-auth.php)
         $routes = array_merge($routes, api_auth_routes());
     }
+    if (function_exists('api_discover_routes')) {   // Phase D: events, search, saved (includes/api-discover.php)
+        $routes = array_merge($routes, api_discover_routes());
+    }
     return $routes;
 }

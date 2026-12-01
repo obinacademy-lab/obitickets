@@ -3,59 +3,18 @@ require_once __DIR__ . '/includes/bootstrap.php';
 
 $getStr = static fn (string $k): string => is_string($_GET[$k] ?? null) ? trim($_GET[$k]) : '';
 
-$q = $getStr('q');
-$category = $getStr('category');
-$category = in_array($category, EVENT_CATEGORIES, true) ? $category : '';
-$freeOnly = isset($_GET['free']);
-$onlineOnly = isset($_GET['online']);
-
 // When: a date chip. Where: all of Uganda, a region or a district. Near: "Near me" turned into the nearest district
 // in the browser, so only a district name ever reaches the server (never the buyer's position).
-$when = $getStr('when');
-$when = isset(SEARCH_WHEN[$when]) ? $when : '';
-$where = $getStr('where');
-$where = (in_array($where, UG_REGIONS, true) || is_uganda_district($where)) ? $where : '';
-$near = $getStr('near');
-$near = is_uganda_district($near) ? $near : '';
-if ($near !== '') {
-    $where = '';
-}
+// The filters and the search itself are shared with the mobile app (browse_filters / browse_events, includes/discover.php).
+$browse = browse_filters($getStr('q'), $getStr('category'), isset($_GET['free']), isset($_GET['online']), $getStr('when'), $getStr('where'), $getStr('near'));
+['q' => $q, 'category' => $category, 'free' => $freeOnly, 'online' => $onlineOnly, 'when' => $when, 'where' => $where, 'near' => $near] = $browse;
 // Remember the place a buyer looked at, so the home page can show "Popular in <place>" next time.
 $rememberPlace = $near !== '' ? $near : $where;
 if ($rememberPlace !== '' && ($_COOKIE['ot_place'] ?? '') !== $rememberPlace) {
     setcookie('ot_place', $rememberPlace, ['expires' => time() + 90 * 86400, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'samesite' => 'Lax']);
 }
-const NEAR_KM = 100;
-
-$window = $when !== '' ? search_when_window($when) : null;
 $byPlace = $where !== '' || $near !== '';
-$results = search_events($q, $category ?: null, $freeOnly, $byPlace ? 400 : 60, $onlineOnly, $window);
-
-if ($byPlace) {
-    $kept = [];
-    foreach ($results as $ev) {
-        $d = event_district($ev);
-        if ($d === null) {
-            continue;
-        }
-        if ($near !== '') {
-            $km = district_distance_km($near, $d);
-            if ($km > NEAR_KM) {
-                continue;
-            }
-            $ev['_km'] = $d === $near ? 0.0 : $km;
-        } elseif (in_array($where, UG_REGIONS, true) ? district_region($d) !== $where : $d !== $where) {
-            continue;
-        }
-        $ev['_district'] = $d;
-        $kept[] = $ev;
-    }
-    if ($near !== '') {
-        // Same district first, then the closest towns; soonest first within each.
-        usort($kept, static fn ($a, $b) => [(int) round($a['_km'] / 15), $a['starts_at']] <=> [(int) round($b['_km'] / 15), $b['starts_at']]);
-    }
-    $results = array_slice($kept, 0, 60);
-}
+$results = browse_events($browse, 60);
 
 $placeLabel = $near !== '' ? 'near ' . $near : ($where !== '' ? (in_array($where, UG_REGIONS, true) ? 'in the ' . $where . ' region' : 'in ' . $where) : '');
 
