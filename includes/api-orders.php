@@ -132,6 +132,9 @@ function api_orders_route_quote(): array
     $me = api_auth_require_user();
     $b = api_v1_body();
     $c = api_orders_cart($b, (int) $me['user']['id']);
+    if (function_exists('api_soc_moment_for_order') && !empty($b['source_moment_id'])) {
+        api_soc_moment_for_order((int) $b['source_moment_id'], (int) $c['event']['id'], (int) $me['user']['id'], true);   // "checkout started" for that video
+    }
     return ['quote' => api_orders_quote_payload($c['cart'], (string) ($b['promo_code'] ?? ''))];
 }
 
@@ -340,6 +343,17 @@ function api_orders_route_create(): never
     db()->prepare('UPDATE api_idempotency SET order_id = ? WHERE user_id = ? AND idem_key = ?')->execute([$orderId, $uid, $key]);
 
     payguard_alert_if_needed();   // many failures in a short time emails the admins (never blocks the payment)
+    // came from a video's Get tickets (POST /posts/{id}/ticket-tap): credit the sale to it, like the website (never blocks)
+    if (function_exists('api_soc_moment_for_order') && !empty($b['source_moment_id'])) {
+        try {
+            $mid = api_soc_moment_for_order((int) $b['source_moment_id'], (int) $cart['event']['id'], $uid, false);
+            if ($mid) {
+                db()->prepare('UPDATE orders SET source_moment_id = ? WHERE id = ? AND source_moment_id IS NULL')->execute([$mid, $orderId]);
+            }
+        } catch (Throwable $e) {
+            error_log('[moments] app attribution failed: ' . $e->getMessage());
+        }
+    }
     try {
         save_order_answers($orderId, $answers);
     } catch (Throwable $e) {
