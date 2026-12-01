@@ -196,6 +196,10 @@ function ipguard_enforce(): void
     header('Retry-After: ' . ($block['minutes'] * 60));
     header('Cache-Control: no-store');
     $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+    if (str_starts_with($path, '/api/v1')) {   // the mobile API's error shape (includes/api-v1.php)
+        header('Content-Type: application/json; charset=utf-8');
+        exit(json_encode(['error' => ['code' => 'BLOCKED', 'message' => 'Too many failed or suspicious requests from your network. Please try again in about ' . $block['minutes'] . ' minutes.']]));
+    }
     if (str_starts_with($path, '/api/')) {
         header('Content-Type: application/json');
         exit(json_encode(['error' => 'Too many failed or suspicious requests from your network. Please try again in about ' . $block['minutes'] . ' minutes.']));

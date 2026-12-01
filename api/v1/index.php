@@ -1,0 +1,23 @@
+<?php
+// The mobile app's API, version 1: every /api/v1/... request comes here (see .htaccess). Rules: includes/api-v1.php.
+// Stateless: no session, no cookie. The site's own pages and the older /api/*.php endpoints are not affected.
+
+define('OBI_STATELESS', true);
+
+// Find the project root by walking up to includes/ (this file sits one folder deeper on the dev copy than on the live copy).
+$root = __DIR__;
+while (!is_file($root . '/includes/bootstrap.php') && dirname($root) !== $root) {
+    $root = dirname($root);
+}
+require_once $root . '/includes/bootstrap.php';
+require_once $root . '/includes/api-v1.php';
+
+ini_set('display_errors', '0');   // a PHP warning must never break the JSON; it goes to the error log instead
+set_exception_handler(function (Throwable $e): void {
+    error_log('[api-v1] ' . api_v1_request_id() . ' ' . get_class($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+    api_v1_error(500, 'INTERNAL_ERROR', 'Something went wrong on our side. Please try again.');
+});
+
+api_v1_ctx(['started' => $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)]);
+api_v1_rate_limit('ip:' . ipguard_client_ip());
+api_v1_dispatch(api_v1_routes(), strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), api_v1_path());

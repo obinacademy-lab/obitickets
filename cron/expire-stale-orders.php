@@ -81,3 +81,14 @@ if ($sweepNudges) {
     $r = recovery_sweep();
     echo "Recovery nudges: sent {$r['sent']}, skipped {$r['skipped']}, failed {$r['failed']}.\n";
 }
+
+// Mobile API (Phase A, 12/01): drop rate-limit windows older than an hour and request-log lines older than 14 days.
+require_once __DIR__ . '/../includes/api-v1.php';
+try {
+    $removed = api_v1_housekeeping();
+    if ($removed > 0) {
+        echo "API housekeeping: removed {$removed} old rows.\n";
+    }
+} catch (Throwable $e) {
+    error_log('[cron] api housekeeping failed: ' . $e->getMessage());
+}

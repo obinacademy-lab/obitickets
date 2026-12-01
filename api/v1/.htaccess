@@ -1,0 +1,7 @@
+# The mobile API (version 1): every address under /api/v1/ is answered by index.php (includes/api-v1.php has the rules).
+RewriteEngine On
+# Keep the Authorization header (login tokens, Phase C): some PHP setups drop it unless it is passed on like this.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L,QSA]

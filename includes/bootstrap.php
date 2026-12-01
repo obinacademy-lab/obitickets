@@ -5,11 +5,17 @@ declare(strict_types=1);
 // the session cookie's "secure" flag below depends on. Secrets come from the .env file (includes/env.php).
 require_once __DIR__ . '/../config/app.php';
 
-session_start([
-    'cookie_httponly' => true,
-    'cookie_samesite' => 'Lax',
-    'cookie_secure' => APP_ENV === 'production',
-]);
+// The mobile API (/api/v1, includes/api-v1.php) defines OBI_STATELESS first: no session and no cookie there, every
+// request stands alone (login uses tokens). Everything else keeps the normal session.
+if (defined('OBI_STATELESS')) {
+    $_SESSION = [];
+} else {
+    session_start([
+        'cookie_httponly' => true,
+        'cookie_samesite' => 'Lax',
+        'cookie_secure' => APP_ENV === 'production',
+    ]);
+}
 
 // No page takes an array-style query parameter, but bots and typos send them (?q[]=1). Left in place they
 // became "Array to string conversion" warnings and the word "Array" in search boxes, so drop them up front.
@@ -109,4 +115,6 @@ require_once __DIR__ . '/market-admin.php';
 require_once __DIR__ . '/followup-hub.php';
 
 ipguard_enforce(); // a blocked address stops here, before anything is tracked or rendered
-track_site_visit();
+if (!defined('OBI_STATELESS')) {
+    track_site_visit();   // counts browser visits by session; the stateless API has none
+}
