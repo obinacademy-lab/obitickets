@@ -17,6 +17,8 @@ require_once $root . '/includes/api-tickets.php';
 require_once $root . '/includes/api-socials.php';
 require_once $root . '/includes/api-chat.php';
 require_once $root . '/includes/api-publish.php';
+require_once $root . '/includes/api-wallet.php';
+require_once $root . '/includes/api-market.php';
 
 ini_set('display_errors', '0');   // a PHP warning must never break the JSON; it goes to the error log instead
 set_exception_handler(function (Throwable $e): void {

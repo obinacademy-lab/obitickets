@@ -426,6 +426,12 @@ function api_v1_routes(): array
     if (function_exists('api_tickets_routes')) {   // Phase F: My Tickets, send to a friend, accept, join, offline (includes/api-tickets.php)
         $routes = array_merge($routes, api_tickets_routes());
     }
+    if (function_exists('api_wallet_routes')) {   // Phase H1: OBI COINS wallet and OBI GIFTS (includes/api-wallet.php)
+        $routes = array_merge($routes, api_wallet_routes());
+    }
+    if (function_exists('api_market_routes')) {   // Phase H2: OBI MARKET for the customer (includes/api-market.php)
+        $routes = array_merge($routes, api_market_routes());
+    }
     if (function_exists('api_publish_routes')) {   // Phase G3: posting from the phone, plan, uploads in pieces (includes/api-publish.php)
         $routes = array_merge($routes, api_publish_routes());
     }
