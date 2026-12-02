@@ -24,6 +24,14 @@ const ORGANIZER_PERMISSIONS = [
     'MARKETING_MANAGER' => ['dashboard.view', 'promo.view', 'promo.manage', 'marketing.view', 'audience.use', 'analytics.view', 'social.view', 'social.manage', 'market.view'],
 ];
 
+/** What each role really opens in the dashboard, in plain words (kept next to ORGANIZER_PERMISSIONS in meaning). Used by the Team page and the app. */
+const ORGANIZER_ROLE_BLURBS = [
+    'EVENT_MANAGER' => 'Creates and edits events and ticket types, sees attendees and runs check-in.',
+    'FINANCE_MANAGER' => 'Sees earnings, requests payouts and refunds. Cannot touch events.',
+    'CHECKIN_STAFF' => 'Scans tickets at the door. Sees no money at all.',
+    'MARKETING_MANAGER' => 'Sees the performance figures on Analytics.',
+];
+
 /**
  * Resolves which organizer account the logged-in user is acting on behalf
  * of, and with what role. Returns null if they have no organizer access at

@@ -43,12 +43,7 @@ foreach ($members as $m) {
 }
 
 // What each role really opens in the dashboard, in plain words (kept next to ORGANIZER_PERMISSIONS in meaning).
-$roleBlurbs = [
-    'EVENT_MANAGER' => 'Creates and edits events and ticket types, sees attendees and runs check-in.',
-    'FINANCE_MANAGER' => 'Sees earnings, requests payouts and refunds. Cannot touch events.',
-    'CHECKIN_STAFF' => 'Scans tickets at the door. Sees no money at all.',
-    'MARKETING_MANAGER' => 'Sees the performance figures on Analytics.',
-];
+$roleBlurbs = ORGANIZER_ROLE_BLURBS;
 $statusLabels = ['ACTIVE' => 'Active', 'INVITED' => 'Invited', 'REVOKED' => 'Removed'];
 
 /** "today", "yesterday", "12 days ago", or the date once it is more than two months back. */

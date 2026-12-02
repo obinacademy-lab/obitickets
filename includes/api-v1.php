@@ -443,6 +443,12 @@ function api_v1_routes(): array
     if (function_exists('api_org_events_routes')) {   // Phase H4: events and ticket types for organizers (includes/api-org-events.php)
         $routes = array_merge($routes, api_org_events_routes());
     }
+    if (function_exists('api_org_audience_routes')) {   // Phase H5a: attendees, interested people and analytics for organizers (includes/api-org-audience.php)
+        $routes = array_merge($routes, api_org_audience_routes());
+    }
+    if (function_exists('api_org_account_routes')) {   // Phase H5b: team, settings, password and failed-payment follow-ups for organizers (includes/api-org-account.php)
+        $routes = array_merge($routes, api_org_account_routes());
+    }
     if (function_exists('api_org_money_routes')) {   // Phase H3c: ticket earnings, sales, orders, refund requests and payouts (includes/api-org-money.php)
         $routes = array_merge($routes, api_org_money_routes());
     }
