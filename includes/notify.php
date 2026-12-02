@@ -144,6 +144,9 @@ function reminder_send(int $orderId, string $kind, ?callable $sender = null): st
     if (!notify_claim($orderId, $kind, 'EMAIL')) {
         return 'skipped';
     }
+    if ($sender === null && function_exists('push_on_reminder')) {
+        push_on_reminder($orderId, $kind);   // the phone is reminded too (Phase I); one push per holder, never twice
+    }
     try {
         $ok = $sender ? (bool) $sender($orderId, $kind) : send_order_reminder_email($orderId, $kind);
     } catch (Throwable $e) {

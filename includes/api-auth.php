@@ -206,6 +206,9 @@ function api_auth_end_session(int $sessionId, string $reason): void
 {
     db()->prepare('UPDATE api_sessions SET revoked_at = COALESCE(revoked_at, NOW()), revoked_reason = COALESCE(revoked_reason, ?) WHERE id = ?')->execute([substr($reason, 0, 20), $sessionId]);
     db()->prepare('DELETE FROM api_access_tokens WHERE session_id = ?')->execute([$sessionId]);
+    if (function_exists('push_remove_session')) {
+        push_remove_session($sessionId);
+    }
 }
 
 /**
@@ -221,6 +224,9 @@ function api_auth_end_all_sessions(int $userId, string $reason): int
         $st = db()->prepare('UPDATE api_sessions SET revoked_at = NOW(), revoked_reason = ? WHERE user_id = ? AND revoked_at IS NULL');
         $st->execute([substr($reason, 0, 20), $userId]);
         db()->prepare('DELETE FROM api_access_tokens WHERE user_id = ?')->execute([$userId]);
+        if (function_exists('push_remove_user_devices')) {
+            push_remove_user_devices($userId);
+        }
         return $st->rowCount();
     } catch (Throwable $e) {
         error_log('[api-auth] could not end sessions for user ' . $userId . ': ' . $e->getMessage());

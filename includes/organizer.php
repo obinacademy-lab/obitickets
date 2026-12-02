@@ -330,10 +330,18 @@ function create_notification(int $userId, string $type, string $title, ?string $
     if ($actorId !== null && notifications_have_actor()) {
         db()->prepare('INSERT INTO notifications (user_id, actor_id, type, title, body, link) VALUES (?, ?, ?, ?, ?, ?)')
             ->execute([$userId, $actorId, $type, $title, $body, $link]);
-        return;
+    } else {
+        db()->prepare('INSERT INTO notifications (user_id, type, title, body, link) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$userId, $type, $title, $body, $link]);
     }
-    db()->prepare('INSERT INTO notifications (user_id, type, title, body, link) VALUES (?, ?, ?, ?, ?)')
-        ->execute([$userId, $type, $title, $body, $link]);
+    // the same news also goes to the person's phone (Phase I): never able to break the notification itself
+    if (function_exists('push_on_notification')) {
+        try {
+            push_on_notification($userId, $type, $title, $body, $link, $actorId, (int) db()->lastInsertId());
+        } catch (Throwable $e) {
+            error_log('[push] ' . $e->getMessage());
+        }
+    }
 }
 
 function get_notifications(int $userId, int $limit = 30): array

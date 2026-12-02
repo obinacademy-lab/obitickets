@@ -509,6 +509,9 @@ function notify_event_followers_of_update(array $event, string $body): void
         FROM event_follows f WHERE f.event_id = ? AND f.user_id <> ?
         LIMIT 5000
     ")->execute([$title, $snippet, $link, (int) $event['id'], (int) $event['organizer_id']]);
+    if (function_exists('push_enqueue_followers')) {
+        push_enqueue_followers((int) $event['id'], (int) $event['organizer_id'], 'social', $title, $snippet, push_route($link), 'upd:' . (int) $event['id'] . ':' . date('YmdH'));
+    }
 }
 
 /**

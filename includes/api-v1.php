@@ -380,6 +380,14 @@ function api_v1_housekeeping(): int
     if (function_exists('api_orders_housekeeping')) {
         $n += api_orders_housekeeping();
     }
+    if (function_exists('push_worker_run')) {
+        try {
+            $w = push_worker_run();
+            $n += (int) $w['sent']['sent'] + (int) $w['purged'];
+        } catch (Throwable $e) {
+            error_log('[push] worker: ' . $e->getMessage());
+        }
+    }
     return (int) $n;
 }
 
@@ -431,6 +439,9 @@ function api_v1_routes(): array
     }
     if (function_exists('api_market_routes')) {   // Phase H2: OBI MARKET for the customer (includes/api-market.php)
         $routes = array_merge($routes, api_market_routes());
+    }
+    if (function_exists('api_push_routes')) {   // Phase I: push addresses, notification settings and the notification list (includes/api-push.php)
+        $routes = array_merge($routes, api_push_routes());
     }
     if (function_exists('api_publish_routes')) {   // Phase G3: posting from the phone, plan, uploads in pieces (includes/api-publish.php)
         $routes = array_merge($routes, api_publish_routes());

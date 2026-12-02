@@ -832,6 +832,9 @@ function notify_event_followers_of_moment(array $event, string $caption): void
         FROM event_follows f WHERE f.event_id = ? AND f.user_id <> ?
         LIMIT 5000
     ")->execute(['New moment: ' . mb_substr((string) $event['title'], 0, 120), $snippet, $link, (int) $event['id'], (int) $event['organizer_id']]);
+    if (function_exists('push_enqueue_followers')) {
+        push_enqueue_followers((int) $event['id'], (int) $event['organizer_id'], 'social', 'New moment: ' . mb_substr((string) $event['title'], 0, 120), $snippet, push_route($link), 'mom:' . (int) $event['id'] . ':' . date('YmdH'));
+    }
 }
 
 /**

@@ -299,6 +299,13 @@ function dm_send(int $viewerId, int $convId, string $body, ?int $eventId = null)
     $readCol = $c['me'] === 'low' ? 'low_read_id' : 'high_read_id';
     $typingCol = $c['me'] === 'low' ? 'low_typing_at' : 'high_typing_at';
     db()->prepare("UPDATE dm_conversations SET last_message_at = NOW(), $readCol = ?" . (dm_typing_ready() ? ", $typingCol = NULL" : '') . ' WHERE id = ?')->execute([$mid, $convId]);
+    if (function_exists('push_on_message')) {
+        try {
+            push_on_message((int) $c['other_id'], $viewerId, $convId, $body, $eventId, $c['accepted_at'] === null && !$c['is_request_for_me']);
+        } catch (Throwable $e) {
+            error_log('[push] ' . $e->getMessage());
+        }
+    }
     $msgs = dm_messages($viewerId, $convId, $mid - 1, 1);
     return ['ok' => true, 'message' => $msgs[0] ?? null];
 }
