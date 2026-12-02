@@ -64,6 +64,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $event['starts_at'] = $_POST['starts_at'] ?? '';
     $event['ends_at'] = $_POST['ends_at'] ?? '';
     $event['status'] = ($_POST['status'] ?? 'DRAFT') === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
+    if (!in_array($existing['status'], ['DRAFT', 'PUBLISHED', 'CANCELLED'], true)) {
+        $event['status'] = $existing['status'];   // an admin state (under review, suspended, rejected) is never changed by editing and saving
+    }
     $event['show_tickets_left'] = !empty($_POST['show_tickets_left']) ? 1 : 0;
     $event['allow_transfers'] = !empty($_POST['allow_transfers']) ? 1 : 0;
     $event['referral_friends'] = !empty($_POST['referral_on']) ? max(1, min(50, (int) ($_POST['referral_friends'] ?? 0))) : null;
@@ -93,6 +96,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     [$validTiers, $tierErrors] = validate_tiers($tiers);
+    $soldNow = array_column(get_ticket_types_for_event($id), 'quantity_sold', 'id');
+    foreach ($validTiers as $vt) {
+        if (!empty($vt['id']) && isset($soldNow[$vt['id']]) && (int) $vt['quantity_total'] < (int) $soldNow[$vt['id']]) {
+            $tierErrors[] = 'Ticket "' . $vt['name'] . '": the quantity cannot be lower than the ' . (int) $soldNow[$vt['id']] . ' already sold.';
+        }
+    }
     [$qRows, $qErrors] = parse_question_submission($_POST);   // questions for buyers (includes/questions.php)
     $tierErrors = array_merge($tierErrors, $qErrors);
     $errors = array_merge($errors, $tierErrors);

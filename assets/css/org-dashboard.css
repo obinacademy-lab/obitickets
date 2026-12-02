@@ -291,3 +291,6 @@ select.tm-inp{padding-right:34px; background:#fff url("data:image/svg+xml,%3Csvg
   .ov-kpi,.ov-btn,.org-create,.org-bell{transition:none}
   .ov-kpi:hover,.ov-btn:hover,.org-create:hover,.org-bell:hover{transform:none}
 }
+
+/* two-column pages (Sales, Settings, Help...): a wide table inside a card must scroll in its own box, not widen the page */
+.org-shell .admin-grid-2 > .admin-card{min-width:0}
