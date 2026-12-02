@@ -16,6 +16,7 @@ require_once $root . '/includes/api-orders.php';
 require_once $root . '/includes/api-tickets.php';
 require_once $root . '/includes/api-socials.php';
 require_once $root . '/includes/api-chat.php';
+require_once $root . '/includes/api-publish.php';
 
 ini_set('display_errors', '0');   // a PHP warning must never break the JSON; it goes to the error log instead
 set_exception_handler(function (Throwable $e): void {
@@ -24,5 +25,8 @@ set_exception_handler(function (Throwable $e): void {
 });
 
 api_v1_ctx(['started' => $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)]);
-api_v1_rate_limit('ip:' . ipguard_client_ip());
+// the pieces of a big video are limited per person in api-publish.php (a fast phone sends dozens a minute), not per address
+if (!($_SERVER['REQUEST_METHOD'] === 'PUT' && preg_match('#^/uploads/[a-f0-9]{32}/parts/[0-9]+$#', api_v1_path()))) {
+    api_v1_rate_limit('ip:' . ipguard_client_ip());
+}
 api_v1_dispatch(api_v1_routes(), strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), api_v1_path());

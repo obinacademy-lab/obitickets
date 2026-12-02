@@ -426,5 +426,8 @@ function api_v1_routes(): array
     if (function_exists('api_tickets_routes')) {   // Phase F: My Tickets, send to a friend, accept, join, offline (includes/api-tickets.php)
         $routes = array_merge($routes, api_tickets_routes());
     }
+    if (function_exists('api_publish_routes')) {   // Phase G3: posting from the phone, plan, uploads in pieces (includes/api-publish.php)
+        $routes = array_merge($routes, api_publish_routes());
+    }
     return $routes;
 }

@@ -159,7 +159,9 @@ function socials_payment_start(array $payer, int $organizerId, string $phone, ?c
 
     try {
         $note = 'obitickets Socials, ' . SOCIALS_PERIOD_DAYS . ' days (payment S' . $paymentId . ')';
-        $result = ($collect ?? 'iotec_initiate_collection')((float) SOCIALS_PRICE_UGX, $phone, 'SOC-' . $paymentId, $note);
+        // a developer's computer holds the LIVE ioTec keys: there the prompt is refused, never sent (12/02, same rule as tickets)
+        $collector = $collect ?? (function_exists('payments_is_development') && payments_is_development() ? 'payments_refuse_on_development' : 'iotec_initiate_collection');
+        $result = $collector((float) SOCIALS_PRICE_UGX, $phone, 'SOC-' . $paymentId, $note);
         $pdo->prepare('UPDATE social_payments SET payment_reference = ? WHERE id = ?')->execute([$result['transactionId'], $paymentId]);
     } catch (Throwable $e) {
         error_log('[socials] initiate collection failed for payment ' . $paymentId . ': ' . $e->getMessage());
@@ -237,6 +239,9 @@ function socials_payment_poll(int $organizerId, int $paymentId, ?callable $statu
     }
     if (!$pay['payment_reference']) {
         return ['status' => 'PENDING', 'statusMessage' => null];
+    }
+    if ($statusCheck === null && function_exists('payments_is_development') && payments_is_development()) {
+        return ['status' => 'PENDING', 'statusMessage' => null];   // a development computer never asks ioTec
     }
     try {
         $result = ($statusCheck ?? 'iotec_check_collection_status')((string) $pay['payment_reference']);

@@ -101,7 +101,7 @@ function moment_chunk_meta(string $dir): ?array
 
 function moment_chunk_remove(string $dir): void
 {
-    foreach (['data', 'meta.json', 'lock'] as $f) {
+    foreach (['data', 'meta.json', 'lock', 'poster'] as $f) {
         if (is_file($dir . '/' . $f)) {
             @unlink($dir . '/' . $f);
         }
