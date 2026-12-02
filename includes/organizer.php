@@ -967,7 +967,7 @@ function get_organizer_sales_summary(int $organizerId, int $days = 30): array
     $summary['by_event'] = $stmt->fetchAll();
 
     $stmt = $pdo->prepare("
-        SELECT tt.name, tt.event_id, e.title AS event_title, COALESCE(SUM(oi.quantity), 0) AS sold, COALESCE(SUM(oi.quantity * oi.unit_price), 0) AS revenue
+        SELECT tt.name, tt.event_id, e.title AS event_title, COALESCE(SUM(CASE WHEN o.id IS NOT NULL THEN oi.quantity ELSE 0 END), 0) AS sold, COALESCE(SUM(CASE WHEN o.id IS NOT NULL THEN oi.quantity * oi.unit_price ELSE 0 END), 0) AS revenue
         FROM ticket_types tt
         JOIN events e ON e.id = tt.event_id
         LEFT JOIN order_items oi ON oi.ticket_type_id = tt.id

@@ -262,6 +262,9 @@ function payout_send(int $payoutId, ?int $adminId = null, ?callable $sender = nu
     if (!payout_valid_phone((string) $p['destination'])) {
         return ['ok' => false, 'message' => 'The payout number is not a valid mobile money number.'];
     }
+    if ($sender === null && function_exists('gift_is_development') && gift_is_development()) {
+        return ['ok' => false, 'message' => 'This is a development computer: real payouts are never sent from here.'];
+    }
     if ($sender === null && !payouts_iotec_configured()) {
         return ['ok' => false, 'message' => 'ioTec is not configured on this server.'];
     }
@@ -407,11 +410,17 @@ function payout_poll(int $payoutId, ?callable $checker = null, ?callable $finder
     if (!$p || $p['status'] !== 'PROCESSING') {
         return $p['status'] ?? null;
     }
+    if (function_exists('gift_skip_real_check') && gift_skip_real_check($checker ?? $finder, (string) ($p['iotec_id'] ?? $p['external_id'] ?? ''), gift_is_development(), gift_fake_allowed()) !== null) {
+        return 'PROCESSING';
+    }
     try {
         if (empty($p['iotec_id'])) {
             // the first answer was lost: look the payout up by OUR reference, but only after a few minutes
             if (!$p['external_id'] || strtotime((string) $p['sent_at']) > time() - 300) {
                 return 'PROCESSING';
+            }
+            if ($finder === null && function_exists('gift_is_development') && gift_is_development()) {
+                return 'PROCESSING';   // not even to look something up
             }
             $found = ($finder ?? 'iotec_find_disbursement_by_external_id')((string) $p['external_id']);
             if ($found === null) {
@@ -441,7 +450,7 @@ function payout_poll(int $payoutId, ?callable $checker = null, ?callable $finder
 }
 
 /** Checks every payout that is still processing (the cron job, and the payout pages on load). */
-function payout_poll_open(?int $organizerId = null, int $limit = 25): int
+function payout_poll_open(?int $organizerId = null, int $limit = 25, ?callable $checker = null): int
 {
     if (!payouts_auto_ready()) {
         return 0;
@@ -449,7 +458,7 @@ function payout_poll_open(?int $organizerId = null, int $limit = 25): int
     $sql = "SELECT id FROM payouts WHERE status = 'PROCESSING' AND external_id IS NOT NULL" . ($organizerId ? ' AND organizer_id = ' . (int) $organizerId : '') . ' ORDER BY id LIMIT ' . (int) $limit;
     $n = 0;
     foreach (db()->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $id) {
-        payout_poll((int) $id);
+        payout_poll((int) $id, $checker ?? (function_exists('gift_disburse_status_fn') ? gift_disburse_status_fn() : null));
         $n++;
     }
     return $n;
