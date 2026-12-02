@@ -154,6 +154,9 @@ body.ev-night .site-nav{background:rgba(13,9,17,.78); border-bottom:1px solid rg
 .ticket-issued-qr{width:164px; padding:10px; border-radius:16px; box-shadow:0 14px 30px -14px rgba(0,0,0,.6)}
 .ticket-issued-code{color:#fff}
 .ticket-issued-hint{color:#C9C0D6}
+/* the check-in desk's result card reuses the pass's inner text colours (white), so it needs the pass's dark background too: on a plain card the tier and the code were white on white */
+.checkin-ticket-card{position:relative; overflow:hidden; color:#F6F2FA; border:1px solid rgba(255,255,255,.14);
+  background:radial-gradient(360px 200px at 100% -20%,rgba(240,82,82,.35),transparent 62%),linear-gradient(160deg,#2b1218,#4a1720 60%,#150D1C)}
 
 /* the footer keeps the home page's red gradient: the token flip above must not reach it */
 body.ev-night #site-footer{--purple-deep:#991B1B; --ink:#1B1417; --muted:#6B6064; --line:#E9E1DE; --line-strong:#D9CFCB; --purple-tint:#FDEDED}
