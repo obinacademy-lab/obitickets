@@ -435,10 +435,6 @@ ob_start(); ?>
         </div>
         <div class="poster-foot">
           <div class="secure-note"><svg width="13" height="13"><use href="#ic-shield"/></svg> <?= $eventIsFree ? 'No payment needed &middot; instant QR ticket' : 'Secure checkout &middot; instant QR ticket' ?></div>
-          <div class="pay-icons"<?= $eventIsFree ? ' hidden' : '' ?>>
-            <span class="pay-badge"><img class="pay-logo pay-logo-mtn" src="/assets/images/brands/mtn-momo-logo.png" alt="MTN MoMo"></span>
-            <span class="pay-badge"><img class="pay-logo pay-logo-airtel" src="/assets/images/brands/airtel-money-logo.png" alt="Airtel Money"></span>
-          </div>
         </div>
       </form>
     </aside>
