@@ -440,6 +440,9 @@ function api_v1_routes(): array
     if (function_exists('api_market_routes')) {   // Phase H2: OBI MARKET for the customer (includes/api-market.php)
         $routes = array_merge($routes, api_market_routes());
     }
+    if (function_exists('api_checkin_routes')) {   // Phase J: the organizer's gate scanner, online and offline (includes/api-checkin.php)
+        $routes = array_merge($routes, api_checkin_routes());
+    }
     if (function_exists('api_org_gifts_routes')) {   // Phase H3a: gifts and support for organizers (includes/api-org-gifts.php)
         $routes = array_merge($routes, api_org_gifts_routes());
     }
