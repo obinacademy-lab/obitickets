@@ -43,12 +43,47 @@ function api_soc_abs(array $it): array
     return $it;
 }
 
+/**
+ * Which of these organizers have an OPEN shop on OBI MARKET: the market is switched on, their store is active and visible,
+ * and it has at least one live product. Returns organizer id => ['slug' => ..., 'name' => ...]. The app shows the shop button
+ * on their videos only for these.
+ * @param list<int> $orgIds
+ * @return array<int, array{slug:string, name:string}>
+ */
+function api_soc_open_shops(array $orgIds): array
+{
+    $orgIds = array_values(array_unique(array_filter(array_map('intval', $orgIds))));
+    if (!$orgIds || !function_exists('api_mkt_open') || !api_mkt_open()) {
+        return [];
+    }
+    try {
+        $in = implode(',', array_fill(0, count($orgIds), '?'));
+        $st = db()->prepare("SELECT s.seller_id, s.slug, s.name FROM market_stores s
+            WHERE s.seller_id IN ($in) AND s.status = 'ACTIVE' AND s.is_visible = 1
+              AND EXISTS (SELECT 1 FROM market_products p WHERE p.seller_id = s.seller_id AND p.status = 'ACTIVE')");
+        $st->execute($orgIds);
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $out[(int) $r['seller_id']] = ['slug' => (string) $r['slug'], 'name' => (string) $r['name']];
+        }
+        return $out;
+    } catch (Throwable $e) {
+        error_log('[api] open shops: ' . $e->getMessage());
+        return [];
+    }
+}
+
 function api_soc_items(array $rows): array
 {
     $items = array_map('socials_item_public', $rows);
     if (function_exists('gift_attach_top_fans')) {
         $items = gift_attach_top_fans($items);
     }
+    $shops = api_soc_open_shops(array_map(static fn (array $it): int => (int) ($it['org']['id'] ?? 0), $items));
+    foreach ($items as &$it) {
+        $it['org']['shop'] = $shops[(int) ($it['org']['id'] ?? 0)] ?? null;
+    }
+    unset($it);
     return array_map('api_soc_abs', $items);
 }
 
@@ -133,6 +168,49 @@ function api_soc_route_org_posts(array $p): array
     return api_v1_list(api_soc_items(array_slice($rows, 0, $limit)), $more ? ['o' => $offset + $limit] : null);
 }
 
+/**
+ * GET /organizers/{id}/tiles?tab=videos|liked|boosts: the grids on an organizer's profile (the website's Videos, Liked
+ * and Boosts tabs). Light tiles only (a picture, the kind, the caption, the views); the app opens a tile through
+ * GET /posts/{id}. Videos pages by cursor; Liked and Boosts are the newest 30, like the website.
+ */
+function api_soc_route_org_tiles(array $p): array
+{
+    $orgId = (int) $p['id'];
+    $tab = in_array($_GET['tab'] ?? '', ['liked', 'boosts'], true) ? (string) $_GET['tab'] : 'videos';
+    $more = false;
+    $offset = 0;
+    try {
+        if ($tab === 'liked') {
+            $rows = function_exists('profile_video_list') ? profile_video_list('post_reactions', $orgId, 30) : [];
+        } elseif ($tab === 'boosts') {
+            $rows = function_exists('user_boosted_videos') ? user_boosted_videos($orgId, 30) : [];
+        } else {
+            $viewer = api_auth_optional_user();
+            $limit = api_v1_limit_param(API_SOC_PAGE * 3, 36);
+            $offset = max(0, (int) (api_v1_cursor_param()['o'] ?? 0));
+            $rows = socials_feed($viewer ? (int) $viewer['id'] : null, 'profile', $offset, $limit + 1, null, $orgId);
+            $more = count($rows) > $limit;
+            $rows = array_slice($rows, 0, $limit);
+        }
+    } catch (Throwable $e) {
+        error_log('[api] organizer tiles: ' . $e->getMessage());
+        $rows = [];
+    }
+    $tiles = array_map(static function (array $r): array {
+        $isVideo = ($r['media_type'] ?? '') === 'VIDEO';
+        $thumb = (string) ($isVideo ? ($r['poster_path'] ?? '') : ($r['media_path'] ?? ''));
+        $thumb = preg_match('#^/uploads/[A-Za-z0-9/_.\-]+$#', $thumb) ? api_disc_url($thumb) : null;
+        return [
+            'id' => (int) $r['id'],
+            'type' => $isVideo ? 'video' : (($r['media_type'] ?? '') === 'SLIDESHOW' ? 'slideshow' : 'photo'),
+            'thumb' => $thumb,
+            'caption' => mb_substr(trim((string) ($r['caption'] ?? '')), 0, 120),
+            'views' => (int) ($r['view_count'] ?? 0),
+        ];
+    }, $rows);
+    return api_v1_list($tiles, $more ? ['o' => $offset + count($rows)] : null);
+}
+
 /** GET /organizers/{id}: the organizer's card. */
 function api_soc_route_org(array $p): array
 {
@@ -153,7 +231,10 @@ function api_soc_route_org(array $p): array
     $events = db()->prepare("SELECT " . event_select_sql() . ", e.venue_address" . (places_ready() ? ', e.district' : '') . "
         FROM events e WHERE e.organizer_id = ? AND e.status = 'PUBLISHED' AND e.ends_at >= NOW() ORDER BY e.starts_at ASC LIMIT 20");
     $events->execute([$orgId]);
-    $name = (string) (($o['org_name'] ?? '') !== '' ? $o['org_name'] : $o['name']);
+    $past = db()->prepare("SELECT " . event_select_sql() . ", e.venue_address" . (places_ready() ? ', e.district' : '') . "
+        FROM events e WHERE e.organizer_id = ? AND e.status = 'PUBLISHED' AND e.ends_at < NOW() ORDER BY e.starts_at DESC LIMIT 12");
+    $past->execute([$orgId]);
+    $name =(string) (($o['org_name'] ?? '') !== '' ? $o['org_name'] : $o['name']);
     return ['organizer' => [
         'id' => $orgId,
         'name' => $name,
@@ -167,6 +248,8 @@ function api_soc_route_org(array $p): array
         'followers' => $count('SELECT COUNT(*) FROM organizer_follows WHERE organizer_user_id = ?'),
         'following' => $viewer ? is_following_organizer($orgId, (int) $viewer['id']) : false,
         'upcoming_events' => array_map('api_disc_card', $events->fetchAll()),
+        'past_events' => array_map('api_disc_card', $past->fetchAll()),
+        'video_count' => function_exists('socials_profile_counts') ? (int) (socials_profile_counts($orgId)['posts'] ?? 0) : 0,
         'web_url' => !empty($o['slug']) ? rtrim(APP_URL, '/') . '/organizer.php?slug=' . rawurlencode((string) $o['slug']) : null,
     ]];
 }
@@ -437,6 +520,7 @@ function api_socials_routes(): array
         ['GET', '/posts/{id}/top-fans', fn ($p) => api_soc_route_top_fans($p)],
         ['GET', '/organizers/{id}', fn ($p) => api_soc_route_org($p)],
         ['GET', '/organizers/{id}/posts', fn ($p) => api_soc_route_org_posts($p)],
+        ['GET', '/organizers/{id}/tiles', fn ($p) => api_soc_route_org_tiles($p)],
         ['PUT', '/organizers/{id}/follow', fn ($p) => api_soc_route_org_follow($p, true)],
         ['DELETE', '/organizers/{id}/follow', fn ($p) => api_soc_route_org_follow($p, false)],
         ['PUT', '/users/{id}/block', fn ($p) => api_soc_route_block($p, true)],
