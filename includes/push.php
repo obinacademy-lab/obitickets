@@ -29,7 +29,7 @@ const PUSH_CATEGORIES = [
 /** notification type (create_notification) -> category */
 const PUSH_TYPE_CATEGORY = [
     'ticket_transfer' => 'tickets', 'reminder' => 'tickets',
-    'post_comment' => 'social', 'comment_reply' => 'social', 'comment_like' => 'social', 'follow' => 'social', 'reaction' => 'social', 'post_reaction' => 'social',
+    'post_comment' => 'social', 'comment_reply' => 'social', 'comment_mention' => 'social', 'comment_like' => 'social', 'follow' => 'social', 'reaction' => 'social', 'post_reaction' => 'social',
     'event_update' => 'social', 'event_moment' => 'social', 'event' => 'social', 'thank_you' => 'social', 'referral_reward' => 'money',
     'gift' => 'money', 'coins' => 'money', 'payout' => 'money', 'refund' => 'money', 'sale' => 'money', 'socials_plan' => 'money',
     'market_order' => 'market',

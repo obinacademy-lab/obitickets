@@ -284,9 +284,218 @@ function api_soc_comment(array $c): array
         'when' => community_time_ago((string) $c['created_at']),
         'likes' => (int) ($c['reaction_count'] ?? 0),
         'my_reaction' => $c['my_reaction'] ?? null,
+        'my_dislike' => !empty($c['my_dislike']),
+        'reply_to_id' => !empty($c['reply_to_comment_id']) ? (int) $c['reply_to_comment_id'] : null,
         'reply_to' => !empty($c['reply_to_name']) ? community_display_name((string) $c['reply_to_name']) : null,
+        'mentions' => $c['mentions'] ?? [],
         'replies' => array_map('api_soc_comment', $c['replies'] ?? []),
     ];
+}
+
+/** True once migration 057 has created comment_mentions (until then tags are plain text and nobody is notified). */
+function api_soc_mentions_ready(): bool
+{
+    static $ok = null;
+    if ($ok === null) {
+        try {
+            db()->query('SELECT 1 FROM comment_mentions LIMIT 0');
+            $ok = true;
+        } catch (Throwable $e) {
+            $ok = false;
+        }
+    }
+    return $ok;
+}
+
+/** Adds "mentions": [{id, name}] (the people tagged) to these comments and their replies. */
+function api_soc_mark_mentions(array $rows): array
+{
+    if (!$rows || !api_soc_mentions_ready()) {
+        return $rows;
+    }
+    $ids = [];
+    foreach ($rows as $r) {
+        $ids[] = (int) $r['id'];
+        foreach ($r['replies'] ?? [] as $rp) {
+            $ids[] = (int) $rp['id'];
+        }
+    }
+    $stmt = db()->prepare('SELECT m.comment_id, u.id, u.name FROM comment_mentions m JOIN users u ON u.id = m.user_id WHERE m.comment_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+    $stmt->execute($ids);
+    $by = [];
+    foreach ($stmt->fetchAll() as $m) {
+        $by[(int) $m['comment_id']][] = ['id' => (int) $m['id'], 'name' => community_display_name((string) $m['name'])];
+    }
+    foreach ($rows as &$r) {
+        $r['mentions'] = $by[(int) $r['id']] ?? [];
+        foreach ($r['replies'] as &$rp) {
+            $rp['mentions'] = $by[(int) $rp['id']] ?? [];
+        }
+        unset($rp);
+    }
+    unset($r);
+    return $rows;
+}
+
+/**
+ * GET /mentions/suggest?q=&post_id= : who can be tagged. Only people close to this video or to the signed-in person
+ * (the video's organizer, people already commenting, people they follow, their followers), never a search of everyone.
+ */
+function api_soc_route_mention_suggest(): array
+{
+    $me = api_auth_require_user();
+    $uid = (int) $me['user']['id'];
+    $q = trim((string) ($_GET['q'] ?? ''));
+    $q = ltrim(mb_substr($q, 0, 30), '@');
+    $postId = (int) ($_GET['post_id'] ?? 0);
+    $order = [];
+    if ($postId > 0) {
+        $a = db()->prepare("SELECT author_id FROM event_posts WHERE id = ? AND status = 'PUBLISHED'");
+        $a->execute([$postId]);
+        if (($author = (int) $a->fetchColumn()) > 0) {
+            $order[] = $author;
+        }
+        $c = db()->prepare("SELECT user_id FROM post_comments WHERE post_id = ? AND status = 'PUBLISHED' GROUP BY user_id ORDER BY MAX(id) DESC LIMIT 40");
+        $c->execute([$postId]);
+        foreach ($c->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            $order[] = (int) $id;
+        }
+    }
+    foreach (['following', 'followers'] as $which) {
+        foreach (social_follow_list($uid, $which, $uid, 100, 0) as $r) {
+            $order[] = (int) $r['id'];
+        }
+    }
+    $order = array_values(array_filter(array_unique($order), static fn ($id) => $id > 0 && $id !== $uid));
+    if (!$order) {
+        return ['items' => []];
+    }
+    $about = function_exists('profile_about_ready') && profile_about_ready();
+    $sql = 'SELECT u.id, u.name, ' . ($about ? 'u.username' : 'NULL AS username') . ", u.role FROM users u WHERE u.id IN (" . implode(',', array_map('intval', $order)) . ") AND u.account_status = 'ACTIVE'";
+    $args = [];
+    if ($q !== '') {
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+        $sql .= ' AND (u.name LIKE ?' . ($about ? ' OR u.username LIKE ?' : '') . ')';
+        $args = $about ? [$like, $like] : [$like];
+    }
+    $st = db()->prepare($sql);
+    $st->execute($args);
+    $rows = $st->fetchAll();
+    $rank = array_flip($order);
+    usort($rows, static fn ($x, $y) => $rank[(int) $x['id']] <=> $rank[(int) $y['id']]);
+    $items = [];
+    foreach ($rows as $r) {
+        if (social_blocked_between($uid, (int) $r['id'])) {
+            continue;
+        }
+        $items[] = [
+            'id' => (int) $r['id'],
+            'name' => community_display_name((string) $r['name']),
+            'handle' => $r['username'] !== null && $r['username'] !== '' ? (string) $r['username'] : null,
+            'avatar_url' => api_disc_url(function_exists('user_avatar_url') ? user_avatar_url((int) $r['id']) : null),
+            'is_organizer' => (string) $r['role'] === 'ORGANIZER',
+        ];
+        if (count($items) >= 8) {
+            break;
+        }
+    }
+    return ['items' => $items];
+}
+
+/** Saves who a comment tagged (only people whose @Name is really in the text) and tells them. Max 5. */
+function api_soc_save_mentions(array $actor, array $post, int $commentId, string $text, array $ids, ?int $replyTargetUser): void
+{
+    if (!$ids || !api_soc_mentions_ready()) {
+        return;
+    }
+    $uid = (int) $actor['id'];
+    $full = get_post((int) $post['id']);
+    $done = 0;
+    foreach (array_slice(array_values(array_unique(array_map('intval', $ids))), 0, 5) as $id) {
+        if ($id <= 0 || $id === $uid || $done >= 5) {
+            continue;
+        }
+        $u = db()->prepare("SELECT name FROM users WHERE id = ? AND account_status = 'ACTIVE'");
+        $u->execute([$id]);
+        $name = $u->fetchColumn();
+        if ($name === false || social_blocked_between($uid, $id)) {
+            continue;
+        }
+        if (mb_stripos($text, '@' . community_display_name((string) $name)) === false) {
+            continue;   // the tag must be visible in the text
+        }
+        db()->prepare('INSERT IGNORE INTO comment_mentions (comment_id, user_id) VALUES (?, ?)')->execute([$commentId, $id]);
+        $done++;
+        if ($full && $id !== $replyTargetUser) {
+            community_notify($id, $uid, 'comment_mention', community_display_name((string) $actor['name']) . ' mentioned you in a comment', mb_substr($text, 0, 150), community_post_link($full, $commentId));
+        }
+    }
+}
+/** True once migration 057 has created comment_dislikes (until then the app hides the dislike button). */
+function api_soc_dislikes_ready(): bool
+{
+    static $ok = null;
+    if ($ok === null) {
+        try {
+            db()->query('SELECT 1 FROM comment_dislikes LIMIT 0');
+            $ok = true;
+        } catch (Throwable $e) {
+            $ok = false;
+        }
+    }
+    return $ok;
+}
+
+/** Marks which of these comments (and their replies) the viewer disliked. */
+function api_soc_mark_dislikes(array $rows, int $uid): array
+{
+    if ($uid <= 0 || !$rows || !api_soc_dislikes_ready()) {
+        return $rows;
+    }
+    $ids = [];
+    foreach ($rows as $r) {
+        $ids[] = (int) $r['id'];
+        foreach ($r['replies'] ?? [] as $rp) {
+            $ids[] = (int) $rp['id'];
+        }
+    }
+    $stmt = db()->prepare('SELECT comment_id FROM comment_dislikes WHERE user_id = ? AND comment_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+    $stmt->execute(array_merge([$uid], $ids));
+    $mine = array_flip(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+    foreach ($rows as &$r) {
+        $r['my_dislike'] = isset($mine[(int) $r['id']]);
+        foreach ($r['replies'] as &$rp) {
+            $rp['my_dislike'] = isset($mine[(int) $rp['id']]);
+        }
+        unset($rp);
+    }
+    unset($r);
+    return $rows;
+}
+
+/** PUT or DELETE /comments/{id}/dislike : a private dislike; it replaces the person's like on that comment. */
+function api_soc_route_dislike(array $p, bool $on): array
+{
+    $me = api_auth_require_user();
+    $uid = (int) $me['user']['id'];
+    if (!api_soc_dislikes_ready()) {
+        api_v1_error(503, 'NOT_AVAILABLE', 'Dislikes are not available yet.');
+    }
+    $cid = (int) $p['id'];
+    $c = db()->prepare("SELECT c.id FROM post_comments c JOIN event_posts p ON p.id = c.post_id WHERE c.id = ? AND c.status = 'PUBLISHED' AND p.status = 'PUBLISHED'");
+    $c->execute([$cid]);
+    if (!$c->fetchColumn()) {
+        api_v1_error(404, 'NOT_FOUND', 'Comment not found.');
+    }
+    if ($on) {
+        set_comment_reaction($cid, $uid, null);
+        db()->prepare('INSERT IGNORE INTO comment_dislikes (comment_id, user_id) VALUES (?, ?)')->execute([$cid, $uid]);
+    } else {
+        db()->prepare('DELETE FROM comment_dislikes WHERE comment_id = ? AND user_id = ?')->execute([$cid, $uid]);
+    }
+    $n = db()->prepare('SELECT COUNT(*) FROM comment_reactions WHERE comment_id = ?');
+    $n->execute([$cid]);
+    return ['my_dislike' => $on, 'my_reaction' => null, 'reaction_count' => (int) $n->fetchColumn()];
 }
 
 /** GET /posts/{id}/comments?cursor : 20 at a time, oldest first, replies inside their comment. */
@@ -296,8 +505,9 @@ function api_soc_route_comments(array $p): array
     $post = api_soc_post((int) $p['id']);
     $after = (int) (api_v1_cursor_param()['id'] ?? 0) ?: null;
     $rows = get_post_comments((int) $post['id'], $viewer ? (int) $viewer['id'] : null, 20, $after);
+    $rows = api_soc_mark_mentions(api_soc_mark_dislikes($rows, $viewer ? (int) $viewer['id'] : 0));
     $list = api_v1_list(array_map('api_soc_comment', $rows), count($rows) === 20 ? ['id' => (int) end($rows)['id']] : null);
-    return $list + ['comments_open' => (int) $post['comments_enabled'] === 1];
+    return $list + ['comments_open' => (int) $post['comments_enabled'] === 1, 'dislikes_on' => api_soc_dislikes_ready()];
 }
 
 /** POST /posts/{id}/comments {body} or {sticker} (+ parent_id to reply). */
@@ -318,7 +528,18 @@ function api_soc_route_comment_add(array $p): never
     if (!$r['ok']) {
         api_soc_fail($r);
     }
+    $replyTarget = null;
+    if ($parent) {
+        $t = db()->prepare('SELECT user_id FROM post_comments WHERE id = ?');
+        $t->execute([$parent]);
+        $replyTarget = (int) $t->fetchColumn() ?: null;
+    }
+    api_soc_save_mentions($me['user'], $post, (int) $r['id'], $text, is_array($b['mentions'] ?? null) ? $b['mentions'] : [], $replyTarget);
     $row = get_comment_for_render((int) $r['id'], (int) $me['user']['id']);
+    if ($row) {
+        $row['replies'] = [];
+        $row = api_soc_mark_mentions([$row])[0];
+    }
     $total = db()->prepare("SELECT COUNT(*) FROM post_comments WHERE post_id = ? AND status = 'PUBLISHED'");
     $total->execute([(int) $post['id']]);
     api_v1_send(201, ['comment' => $row ? api_soc_comment($row) : null, 'thread_id' => $r['parent_id'] ?? null, 'comments' => (int) $total->fetchColumn()]);
@@ -336,6 +557,9 @@ function api_soc_route_react(array $p, bool $on, string $target): array
         if (!isset(REACTION_TYPES[$reaction])) {
             api_v1_error(422, 'UNKNOWN_REACTION', 'Pick one of: ' . implode(', ', array_keys(REACTION_TYPES)) . '.');
         }
+    }
+    if ($target === 'comment' && $on && api_soc_dislikes_ready()) {
+        db()->prepare('DELETE FROM comment_dislikes WHERE comment_id = ? AND user_id = ?')->execute([(int) $p['id'], $uid]);   // a like replaces a dislike
     }
     $r = $target === 'comment' ? set_comment_reaction((int) $p['id'], $uid, $reaction) : set_post_reaction((int) $p['id'], $uid, $reaction);
     if (!$r['ok']) {
@@ -507,6 +731,9 @@ function api_socials_routes(): array
         ['DELETE', '/posts/{id}/reaction', fn ($p) => api_soc_route_react($p, false, 'post')],
         ['PUT', '/comments/{id}/reaction', fn ($p) => api_soc_route_react($p, true, 'comment')],
         ['DELETE', '/comments/{id}/reaction', fn ($p) => api_soc_route_react($p, false, 'comment')],
+        ['GET', '/mentions/suggest', fn () => api_soc_route_mention_suggest()],
+        ['PUT', '/comments/{id}/dislike', fn ($p) => api_soc_route_dislike($p, true)],
+        ['DELETE', '/comments/{id}/dislike', fn ($p) => api_soc_route_dislike($p, false)],
         ['PUT', '/posts/{id}/save', fn ($p) => api_soc_route_toggle($p, 'save', true)],
         ['DELETE', '/posts/{id}/save', fn ($p) => api_soc_route_toggle($p, 'save', false)],
         ['PUT', '/posts/{id}/boost', fn ($p) => api_soc_route_toggle($p, 'boost', true)],

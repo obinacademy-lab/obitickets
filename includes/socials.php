@@ -515,7 +515,7 @@ function socials_share_image(int $id, string $src, bool $isVideo): ?string
     if (!is_file($file)) {
         return null;
     }
-    $rel = '/uploads/og/v' . $id . '-' . substr(md5($src . '|' . (int) @filemtime($file) . '|' . ($isVideo ? 1 : 0) . '|5'), 0, 12) . '.jpg';
+    $rel = '/uploads/og/v' . $id . '-' . substr(md5($src . '|' . (int) @filemtime($file) . '|' . ($isVideo ? 1 : 0) . '|6'), 0, 12) . '.jpg';
     if (is_file($root . $rel)) {
         return $rel;
     }
@@ -538,24 +538,8 @@ function socials_share_image(int $id, string $src, bool $isVideo): ?string
     $H = 630;
     $out = imagecreatetruecolor($W, $H);
 
-    // background: the cover filling the frame, blurred cheaply (shrink hard, then stretch back) and darkened
-    $scale = max($W / $sw, $H / $sh);
-    $cw = (int) round($W / $scale);
-    $ch = (int) round($H / $scale);
-    $tiny = imagecreatetruecolor(120, 63);
-    imagecopyresampled($tiny, $im, 0, 0, (int) (($sw - $cw) / 2), (int) (($sh - $ch) / 2), 120, 63, $cw, $ch);
-    for ($i = 0; $i < 6; $i++) {
-        imagefilter($tiny, IMG_FILTER_GAUSSIAN_BLUR);
-    }
-    // stretch with a smooth (bilinear) scale: GD's imagecopyresampled enlarges in visible blocks
-    imagesetinterpolation($tiny, IMG_BILINEAR_FIXED);
-    $big = imagescale($tiny, $W, $H, IMG_BILINEAR_FIXED);
-    imagedestroy($tiny);
-    if ($big) {
-        imagecopy($out, $big, 0, 0, 0, 0, $W, $H);
-        imagedestroy($big);
-    }
-    imagefilledrectangle($out, 0, 0, $W, $H, imagecolorallocatealpha($out, 11, 7, 8, 50));
+    // background: plain dark (no blur); the whole cover sits on top of it
+    imagefilledrectangle($out, 0, 0, $W, $H, imagecolorallocate($out, 11, 7, 8));
 
     // the whole cover, as tall as the frame (or as wide, for landscape covers)
     $fit = min($W / $sw, $H / $sh);
