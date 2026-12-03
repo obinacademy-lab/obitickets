@@ -338,51 +338,70 @@ function api_soc_mark_mentions(array $rows): array
 }
 
 /**
- * GET /mentions/suggest?q=&post_id= : who can be tagged. Only people close to this video or to the signed-in person
- * (the video's organizer, people already commenting, people they follow, their followers), never a search of everyone.
+ * GET /mentions/suggest?q=&post_id= : who can be tagged. Anyone on the platform (active accounts, never blocked people), so typing
+ * "@" shows a list and typing a name narrows it. People close to the signed-in person come first (the video's organizer, people
+ * already commenting, people they follow, their followers), then everyone else. Only the shortened public name is returned.
  */
 function api_soc_route_mention_suggest(): array
 {
     $me = api_auth_require_user();
     $uid = (int) $me['user']['id'];
     $q = trim((string) ($_GET['q'] ?? ''));
-    $q = ltrim(mb_substr($q, 0, 30), '@');
+    $q = ltrim(mb_substr($q, 0, 40), '@');
     $postId = (int) ($_GET['post_id'] ?? 0);
-    $order = [];
+    $limit = 10;
+    $near = [];
     if ($postId > 0) {
         $a = db()->prepare("SELECT author_id FROM event_posts WHERE id = ? AND status = 'PUBLISHED'");
         $a->execute([$postId]);
         if (($author = (int) $a->fetchColumn()) > 0) {
-            $order[] = $author;
+            $near[] = $author;
         }
         $c = db()->prepare("SELECT user_id FROM post_comments WHERE post_id = ? AND status = 'PUBLISHED' GROUP BY user_id ORDER BY MAX(id) DESC LIMIT 40");
         $c->execute([$postId]);
         foreach ($c->fetchAll(PDO::FETCH_COLUMN) as $id) {
-            $order[] = (int) $id;
+            $near[] = (int) $id;
         }
     }
     foreach (['following', 'followers'] as $which) {
         foreach (social_follow_list($uid, $which, $uid, 100, 0) as $r) {
-            $order[] = (int) $r['id'];
+            $near[] = (int) $r['id'];
         }
     }
-    $order = array_values(array_filter(array_unique($order), static fn ($id) => $id > 0 && $id !== $uid));
-    if (!$order) {
-        return ['items' => []];
-    }
+    $near = array_values(array_filter(array_unique($near), static fn ($id) => $id > 0 && $id !== $uid));
+    $rank = array_flip($near);
+
     $about = function_exists('profile_about_ready') && profile_about_ready();
-    $sql = 'SELECT u.id, u.name, ' . ($about ? 'u.username' : 'NULL AS username') . ", u.role FROM users u WHERE u.id IN (" . implode(',', array_map('intval', $order)) . ") AND u.account_status = 'ACTIVE'";
-    $args = [];
+    $cols = 'u.id, u.name, ' . ($about ? 'u.username' : 'NULL AS username') . ', u.role';
+    $rows = [];
     if ($q !== '') {
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
-        $sql .= ' AND (u.name LIKE ?' . ($about ? ' OR u.username LIKE ?' : '') . ')';
-        $args = $about ? [$like, $like] : [$like];
+        $esc = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q);
+        $sql = "SELECT $cols FROM users u WHERE u.account_status = 'ACTIVE' AND u.id <> ? AND (u.name LIKE ?" . ($about ? ' OR u.username LIKE ?' : '') . ') ORDER BY u.name LIMIT 60';
+        $st = db()->prepare($sql);
+        $st->execute($about ? [$uid, '%' . $esc . '%', '%' . $esc . '%'] : [$uid, '%' . $esc . '%']);
+        $rows = $st->fetchAll();
+        $lq = mb_strtolower($q);
+        $score = static function (array $r) use ($rank, $lq): int {
+            $name = mb_strtolower((string) $r['name']);
+            $starts = str_starts_with($name, $lq) || str_contains($name, ' ' . $lq) || str_starts_with(mb_strtolower((string) ($r['username'] ?? '')), $lq);
+            return (isset($rank[(int) $r['id']]) ? 0 : 2) + ($starts ? 0 : 1);
+        };
+        usort($rows, static fn ($x, $y) => [$score($x), $rank[(int) $x['id']] ?? PHP_INT_MAX, mb_strtolower((string) $x['name'])] <=> [$score($y), $rank[(int) $y['id']] ?? PHP_INT_MAX, mb_strtolower((string) $y['name'])]);
+    } else {
+        if ($near) {
+            $st = db()->prepare("SELECT $cols FROM users u WHERE u.id IN (" . implode(',', array_map('intval', $near)) . ") AND u.account_status = 'ACTIVE'");
+            $st->execute();
+            $rows = $st->fetchAll();
+            usort($rows, static fn ($x, $y) => $rank[(int) $x['id']] <=> $rank[(int) $y['id']]);
+        }
+        if (count($rows) < $limit + 5) {   // not enough people close by: fill with everyone else (organizers first)
+            $have = array_map(static fn ($r) => (int) $r['id'], $rows) + [];
+            $have[] = $uid;
+            $st = db()->prepare("SELECT $cols FROM users u WHERE u.account_status = 'ACTIVE' AND u.id NOT IN (" . implode(',', array_map('intval', $have)) . ") ORDER BY (u.role = 'ORGANIZER') DESC, u.name LIMIT 30");
+            $st->execute();
+            $rows = array_merge($rows, $st->fetchAll());
+        }
     }
-    $st = db()->prepare($sql);
-    $st->execute($args);
-    $rows = $st->fetchAll();
-    $rank = array_flip($order);
-    usort($rows, static fn ($x, $y) => $rank[(int) $x['id']] <=> $rank[(int) $y['id']]);
     $items = [];
     foreach ($rows as $r) {
         if (social_blocked_between($uid, (int) $r['id'])) {
@@ -395,13 +414,12 @@ function api_soc_route_mention_suggest(): array
             'avatar_url' => api_disc_url(function_exists('user_avatar_url') ? user_avatar_url((int) $r['id']) : null),
             'is_organizer' => (string) $r['role'] === 'ORGANIZER',
         ];
-        if (count($items) >= 8) {
+        if (count($items) >= $limit) {
             break;
         }
     }
     return ['items' => $items];
 }
-
 /** Saves who a comment tagged (only people whose @Name is really in the text) and tells them. Max 5. */
 function api_soc_save_mentions(array $actor, array $post, int $commentId, string $text, array $ids, ?int $replyTargetUser): void
 {
