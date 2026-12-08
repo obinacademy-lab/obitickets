@@ -1,0 +1,8 @@
+Options -Indexes
+RewriteEngine On
+RewriteBase /app/
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . index.html [L]
+<FilesMatch "(index\.html|manifest\.webmanifest)$">
+  Header set Cache-Control "no-cache"
+</FilesMatch>
