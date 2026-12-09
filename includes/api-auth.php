@@ -637,6 +637,67 @@ function api_auth_route_me(): array
     return ['user' => api_auth_user_payload($me['user'])];
 }
 
+/**
+ * PUT /me {name?, phone?, username?, bio?}: changes only the fields that are sent, with the website's own checks
+ * (profile.php). The first problem found is returned as a 422 naming the field in the message.
+ */
+function api_auth_route_me_update(): array
+{
+    $me = api_auth_require_user();
+    $uid = (int) $me['user']['id'];
+    $cur = api_auth_load_user($uid) ?? $me['user'];
+    $body = api_v1_body();
+    foreach (['name', 'phone', 'username', 'bio'] as $k) {
+        if (array_key_exists($k, $body) && $body[$k] !== null && !is_string($body[$k])) {
+            api_v1_error(422, 'INVALID_FIELD', 'Send ' . $k . ' as text.');
+        }
+    }
+    if (array_key_exists('name', $body) || array_key_exists('phone', $body)) {
+        [$errors, $clean] = validate_profile_details(
+            array_key_exists('name', $body) ? (string) $body['name'] : (string) $cur['name'],
+            array_key_exists('phone', $body) ? (string) ($body['phone'] ?? '') : (string) ($cur['phone'] ?? '')
+        );
+        if ($errors) {
+            api_v1_error(422, 'INVALID_PROFILE', (string) reset($errors));
+        }
+        update_own_profile($uid, $clean['name'], $clean['phone']);
+    }
+    if (array_key_exists('username', $body) || array_key_exists('bio', $body)) {
+        $errors = set_user_about(
+            $uid,
+            array_key_exists('username', $body) ? (string) ($body['username'] ?? '') : (string) ($cur['username'] ?? ''),
+            array_key_exists('bio', $body) ? (string) ($body['bio'] ?? '') : (string) ($cur['bio'] ?? '')
+        );
+        if ($errors) {
+            api_v1_error(422, 'INVALID_PROFILE', (string) reset($errors));
+        }
+    }
+    return ['user' => api_auth_user_payload(api_auth_load_user($uid) ?? $cur)];
+}
+
+/** POST /me/avatar (multipart: avatar): the profile picture, checked and resized like the website's. DELETE /me/avatar removes it. */
+function api_auth_route_avatar_set(): array
+{
+    $me = api_auth_require_user();
+    $uid = (int) $me['user']['id'];
+    if (empty($_FILES['avatar']) || (int) ($_FILES['avatar']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        api_v1_error(422, 'IMAGE_REQUIRED', 'Send the picture as avatar.');
+    }
+    [$ok, $err] = set_user_avatar($uid, $_FILES['avatar']);
+    if (!$ok) {
+        api_v1_error(422, 'IMAGE_REFUSED', (string) $err);
+    }
+    return ['user' => api_auth_user_payload(api_auth_load_user($uid) ?? $me['user'])];
+}
+
+function api_auth_route_avatar_remove(): array
+{
+    $me = api_auth_require_user();
+    $uid = (int) $me['user']['id'];
+    remove_user_avatar($uid);
+    return ['user' => api_auth_user_payload(api_auth_load_user($uid) ?? $me['user'])];
+}
+
 function api_auth_route_devices(): array
 {
     $me = api_auth_require_user();
@@ -675,6 +736,9 @@ function api_auth_routes(): array
         ['POST', '/auth/refresh', fn () => api_auth_route_refresh()],
         ['POST', '/auth/logout', fn () => api_auth_route_logout()],
         ['GET', '/me', fn () => api_auth_route_me()],
+        ['PUT', '/me', fn () => api_auth_route_me_update()],
+        ['POST', '/me/avatar', fn () => api_auth_route_avatar_set()],
+        ['DELETE', '/me/avatar', fn () => api_auth_route_avatar_remove()],
         ['GET', '/me/devices', fn () => api_auth_route_devices()],
         ['DELETE', '/me/devices/{id}', fn ($p) => api_auth_route_remove_device($p)],
     ];
